@@ -34,6 +34,11 @@ async function send(obj) {
 }
 
 async function pair() {
+  if ("Notification" in window && Notification.permission !== "granted") {      // pehle (tap ke turant baad) permission
+    msg("Tap \"Allow\" so Dodo can send you unlock notifications…");
+    await Notification.requestPermission();
+  }
+  msg("Touch the fingerprint sensor…");
   const cred = await navigator.credentials.create({ publicKey: {
     challenge: new TextEncoder().encode(CH),
     rp: { id: location.hostname, name: "Dodo" },
@@ -41,8 +46,23 @@ async function pair() {
     pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "preferred", userVerification: "required" },
     attestation: "none", timeout: 120000 } });
+  let sub = null;
+  try { sub = await pushSub(); } catch (e) { console.warn(e); }
   await send({ t: "pair", id: cred.id, cdj: b2u(cred.response.clientDataJSON), att: b2u(cred.response.attestationObject),
-               n: (navigator.userAgentData && navigator.userAgentData.platform) || "phone" });
+               n: (navigator.userAgentData && navigator.userAgentData.platform) || "phone", push: sub });
+  if (!sub) throw new Error("Paired, but notifications are blocked. Allow notifications for this site in Chrome and pair again.");
+}
+
+// web push: Chrome khud notification dikhata hai (koi app nahi)
+async function pushSub() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !P.get("vk")) return null;
+  if ((await Notification.requestPermission()) !== "granted") return null;
+  const reg = await navigator.serviceWorker.register("sw.js");
+  await navigator.serviceWorker.ready;
+  const old = await reg.pushManager.getSubscription();
+  if (old) await old.unsubscribe();
+  const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u2b(P.get("vk")) });
+  return s.toJSON();
 }
 
 async function unlock() {
