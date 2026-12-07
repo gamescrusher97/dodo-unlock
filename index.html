@@ -27,6 +27,7 @@ const b2u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, 
 const u2b = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
 const msg = (t, cls = "") => { $("#m").textContent = t; $("#m").className = "m " + cls; };
 history.replaceState(null, "", location.pathname);      // challenge address bar / history me na rahe
+addEventListener("hashchange", () => location.reload());   // naya Dodo link, page pehle se khula ho tab bhi
 
 async function send(obj) {
   const r = await fetch(RELAY + "/" + encodeURIComponent(TOPIC + "r"), { method: "POST", body: JSON.stringify(obj) });
