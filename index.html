@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Dodo Unlock</title>
+<style>
+body{font:17px/1.5 system-ui,Segoe UI,Roboto,sans-serif;background:#0f1216;color:#e8e8e8;margin:0;display:grid;place-items:center;min-height:100vh}
+.box{background:#1b2027;border:1px solid #2a323c;border-radius:18px;padding:28px 24px;width:min(380px,88vw);text-align:center}
+h2{margin:6px 0 10px}button{font:inherit;width:100%;border:0;border-radius:12px;padding:14px;margin-top:14px;color:#fff;background:#1f5d3a}
+button.no{background:#6e2828}button:disabled{opacity:.5}.m{color:#9ab;margin-top:14px;white-space:pre-line}.ok{color:#7fdc8a}.bad{color:#ff8a8a}
+</style></head><body><div class="box">
+<div style="font-size:60px">🦤🔒</div>
+<h2 id="h">Dodo Unlock</h2>
+<div id="q" class="m"></div>
+<button id="yes" hidden>👆 Yes - use my fingerprint</button>
+<button id="no" class="no" hidden>✋ No, it's not me</button>
+<div id="m" class="m"></div>
+</div>
+<script>
+// Ye page koi data nahi rakhta: link (#...) me challenge aata hai, phone ki passkey (fingerprint) se sign hota hai,
+// jawab ntfy relay se seedha laptop wale Dodo ko jaata hai - wahi signature check karta hai.
+const P = new URLSearchParams(location.hash.slice(1));
+const MODE = P.get("m"), TOPIC = P.get("t") || "", CH = P.get("c") || "", LAPTOP = P.get("n") || "your laptop";
+const H0 = P.get("h") || "ntfy.sh", RELAY = /^https?:\/\//.test(H0) ? H0 : "https://" + H0;
+const $ = s => document.querySelector(s);
+const b2u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const u2b = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+const msg = (t, cls = "") => { $("#m").textContent = t; $("#m").className = "m " + cls; };
+history.replaceState(null, "", location.pathname);      // challenge address bar / history me na rahe
+
+async function send(obj) {
+  const r = await fetch(RELAY + "/" + encodeURIComponent(TOPIC + "r"), { method: "POST", body: JSON.stringify(obj) });
+  if (!r.ok) throw new Error("relay " + r.status);
+}
+
+async function pair() {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: new TextEncoder().encode(CH),
+    rp: { id: location.hostname, name: "Dodo" },
+    user: { id: new TextEncoder().encode("dodo-owner-" + TOPIC), name: "Dodo (" + LAPTOP + ")", displayName: "Dodo on " + LAPTOP },
+    pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "preferred", userVerification: "required" },
+    attestation: "none", timeout: 120000 } });
+  await send({ t: "pair", id: cred.id, cdj: b2u(cred.response.clientDataJSON), att: b2u(cred.response.attestationObject),
+               n: (navigator.userAgentData && navigator.userAgentData.platform) || "phone" });
+}
+
+async function unlock() {
+  const cred = await navigator.credentials.get({ publicKey: {
+    challenge: new TextEncoder().encode(CH), rpId: location.hostname, userVerification: "required", timeout: 120000,
+    allowCredentials: P.get("k") ? [{ type: "public-key", id: u2b(P.get("k")), transports: ["internal", "hybrid"] }] : [] } });
+  await send({ t: "unlock", id: cred.id, cdj: b2u(cred.response.clientDataJSON), ad: b2u(cred.response.authenticatorData),
+               sig: b2u(cred.response.signature) });
+}
+
+async function go() {
+  $("#yes").disabled = true;
+  try {
+    msg("Touch the fingerprint sensor…");
+    await (MODE === "pair" ? pair() : unlock());
+    msg(MODE === "pair" ? "✅ Paired! Next time Dodo opens, tap the notification and touch the fingerprint."
+                        : "🔓 Done - Dodo is unlocking now.", "ok");
+    $("#yes").hidden = $("#no").hidden = true;
+  } catch (e) {
+    msg((e.name === "NotAllowedError" ? "Cancelled or timed out." : e.name === "InvalidStateError" ? "This phone is already paired." :
+         e.message) + "\nTap the button to try again.", "bad");
+  } finally { $("#yes").disabled = false; }
+}
+
+if (!window.PublicKeyCredential) msg("This browser has no passkey support. Open the link in Chrome.", "bad");
+else if (!TOPIC || !CH || !["pair", "unlock"].includes(MODE)) {
+  $("#q").textContent = "Open this page from the Dodo notification on your phone.";
+} else {
+  $("#h").textContent = MODE === "pair" ? "Pair this phone" : "Unlock Dodo?";
+  $("#q").textContent = MODE === "pair" ? `Your fingerprint becomes the key for Dodo on ${LAPTOP}.`
+                                        : `Dodo is opening on ${LAPTOP}. Is it you?`;
+  $("#yes").hidden = false;
+  if (MODE === "unlock") $("#no").hidden = false;
+  $("#yes").textContent = MODE === "pair" ? "👆 Pair with my fingerprint" : "👆 Yes - unlock with fingerprint";
+  $("#yes").onclick = go;
+  $("#no").onclick = () => { msg("OK - Dodo stays locked.", "ok"); $("#yes").hidden = $("#no").hidden = true; };
+}
+</script></body></html>
